@@ -163,6 +163,30 @@ async function startBot() {
   }
 }
 
+async function waitForPairingReady(client, timeoutMs = 25000) {
+  if (latestQr || connectionStatus === "connecting") return;
+  await new Promise((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      client.ev.off("connection.update", onUpdate);
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error("WhatsApp is taking too long to connect. Please try again."));
+    }, timeoutMs);
+    const onUpdate = ({ connection, qr }) => {
+      if (qr || connection === "connecting") {
+        cleanup();
+        resolve();
+      } else if (connection === "close") {
+        cleanup();
+        reject(new Error("WhatsApp connection closed before pairing was ready. Please try again."));
+      }
+    };
+    client.ev.on("connection.update", onUpdate);
+  });
+}
+
 app.get("/", (_req, res) => {
   res.sendFile(path.join(__dirname, "public", "index.html"));
 });
@@ -192,8 +216,9 @@ app.post("/api/pair", async (req, res) => {
   if (number.length < 10 || number.length > 15) return res.status(400).json({ error: "Enter a valid phone number with country code." });
   try {
     const client = await startBot();
+    if (!client) throw new Error("WhatsApp socket is still starting. Please try again in a few seconds.");
     if (isRegistered) return res.status(409).json({ error: "A WhatsApp session is already registered on this server." });
-    await new Promise(resolve => setTimeout(resolve, 1200));
+    await waitForPairingReady(client);
     const code = await client.requestPairingCode(number);
     res.json({ code: code?.match(/.{1,4}/g)?.join("-") || code });
   } catch (err) {
