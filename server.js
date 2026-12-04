@@ -163,31 +163,26 @@ async function startBot() {
   }
 }
 
-async function waitForPairingReady(client, timeoutMs = 30000) {
-  // Baileys pairing-code flow must wait for the QR update event.
-  // "connecting" alone does not mean the socket is ready for requestPairingCode().
-  if (latestQr) return;
-  await new Promise((resolve, reject) => {
-    const cleanup = () => {
-      clearTimeout(timer);
-      client.ev.off("connection.update", onUpdate);
-    };
-    const timer = setTimeout(() => {
-      cleanup();
-      reject(new Error("WhatsApp did not become ready for pairing. Please try again."));
-    }, timeoutMs);
-    const onUpdate = ({ connection, qr }) => {
-      if (qr) {
-        latestQr = qr;
-        cleanup();
-        resolve();
-      } else if (connection === "close") {
-        cleanup();
-        reject(new Error("WhatsApp connection closed before pairing was ready. Please try again."));
-      }
-    };
-    client.ev.on("connection.update", onUpdate);
-  });
+async function waitForPairingReady(client, timeoutMs = 12000) {
+  // Baileys pairing-code flow: allow the socket to establish its initial
+  // connection before requesting a phone-number pairing code. Do not wait
+  // for a QR event here; QR and phone-number pairing are separate methods.
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (connectionStatus === "open") {
+      throw new Error("WhatsApp is already connected on this server.");
+    }
+    if (connectionStatus === "connecting") {
+      await new Promise(resolve => setTimeout(resolve, 2500));
+      return;
+    }
+    if (connectionStatus === "close" || connectionStatus === "disconnected") {
+      await new Promise(resolve => setTimeout(resolve, 500));
+    } else {
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+  }
+  throw new Error("WhatsApp server did not start connecting. Please try again.");
 }
 
 app.get("/", (_req, res) => {
