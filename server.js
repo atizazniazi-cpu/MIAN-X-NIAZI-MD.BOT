@@ -163,8 +163,10 @@ async function startBot() {
   }
 }
 
-async function waitForPairingReady(client, timeoutMs = 25000) {
-  if (latestQr || connectionStatus === "connecting") return;
+async function waitForPairingReady(client, timeoutMs = 30000) {
+  // Baileys pairing-code flow must wait for the QR update event.
+  // "connecting" alone does not mean the socket is ready for requestPairingCode().
+  if (latestQr) return;
   await new Promise((resolve, reject) => {
     const cleanup = () => {
       clearTimeout(timer);
@@ -172,10 +174,11 @@ async function waitForPairingReady(client, timeoutMs = 25000) {
     };
     const timer = setTimeout(() => {
       cleanup();
-      reject(new Error("WhatsApp is taking too long to connect. Please try again."));
+      reject(new Error("WhatsApp did not become ready for pairing. Please try again."));
     }, timeoutMs);
     const onUpdate = ({ connection, qr }) => {
-      if (qr || connection === "connecting") {
+      if (qr) {
+        latestQr = qr;
         cleanup();
         resolve();
       } else if (connection === "close") {
